@@ -15,10 +15,11 @@ if TYPE_CHECKING:
 
 class MapMixin(MutableMapping[str, str | None]):
     def __delitem__(self: "HasMsProtocol", key: str) -> None:
-        for m in self.ms:
-            if m.k == key:
-                self.ms.remove(m)
-                return
+        matches = [m for m in self.ms if m.k == key]
+        if not matches:
+            raise KeyError(key)
+        for m in matches:
+            self.ms.remove(m)
 
     def __len__(self: "HasMsProtocol") -> int:
         return len(self.ms)
@@ -27,16 +28,23 @@ class MapMixin(MutableMapping[str, str | None]):
         yield from (m.k for m in self.ms if m.k is not None)
 
     def __getitem__(self: "HasMsProtocol", key: str) -> str | None:
-        return next((m.value for m in self.ms if m.k == key), None)
+        for m in self.ms:
+            if m.k == key:
+                return m.value
+        raise KeyError(key)
 
     def __setitem__(self: "HasMsProtocol", key: str, value: str | None) -> None:
+        found = False
         for m in self.ms:
             if m.k == key:
                 m.value = value or ""
-                return
+                found = True
+        if found:
+            return
+
         from ome_types.model import Map
 
-        self.ms.append(Map.M(k=key, value=value))
+        self.ms.append(Map.M(k=key, value=value or ""))
 
     def _pydict(self: "HasMsProtocol", **kwargs: Any) -> dict[str, str]:
         return {m.k: m.value for m in self.ms if m.k is not None}
