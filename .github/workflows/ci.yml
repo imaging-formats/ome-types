@@ -73,6 +73,12 @@ jobs:
       - name: Install Dependencies
         run: uv sync --no-dev --group test
 
+      # uv resolves all extras together, so the limit in the `build` extra also
+      # applies to the environment above, but not to users who install ome-types
+      - name: Upgrade xsdata
+        if: matrix.resolution == 'highest'
+        run: uv pip install --upgrade xsdata
+
       - name: 🧪 Run Tests
         run: uv run --no-sync coverage run -p -m pytest -v
 
