@@ -2,20 +2,16 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
-from xml.etree.ElementTree import QName
 
 from xsdata.formats.dataclass import context, parsers, serializers
 from xsdata.formats.dataclass.serializers import config
-from xsdata.formats.dataclass.serializers.mixins import XmlWriterEvent
-from xsdata.models.enums import QNames
-from xsdata.utils import collections, namespaces
-from xsdata.utils.constants import EMPTY_MAP, return_input
+from xsdata.utils.constants import return_input
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Generator, Iterator
+    from collections.abc import Callable, Iterator
 
     from pydantic import BaseModel
-    from xsdata.formats.dataclass.models.elements import XmlMeta
+    from xsdata.formats.dataclass.models.elements import XmlMeta, XmlVar
 
 
 class XmlContext(context.XmlContext):
@@ -54,104 +50,35 @@ class XmlParser(parsers.XmlParser):
 class XmlSerializer(serializers.XmlSerializer):
     context: XmlContext = field(default_factory=XmlContext)
 
-    # overriding so we can pass the args we want to next_attribute
-    # and so that we can skip unset values
-    def convert_dataclass(
-        self,
-        obj: BaseModel,
-        namespace: str | None = None,
-        qname: str | None = None,
-        nillable: bool = False,
-        xsi_type: str | None = None,
-    ) -> Generator:
-        """
-        Produce an events stream from a dataclass.
+    # These are classmethods in xsdata, but we need `self.config`.
 
-        Optionally override the qualified name and the xsi properties
-        type and nil.
-        """
-        meta = self.context.build(
-            obj.__class__, namespace, globalns=self.config.globalns
-        )
-        qname = qname or meta.qname
-        nillable = nillable or meta.nillable
-        namespace, _tag = namespaces.split_qname(qname)
-
-        yield XmlWriterEvent.START, qname
-
-        # XXX: reason 1 for overriding.
+    def next_value(  # type: ignore[override]
+        self, obj: BaseModel, meta: XmlMeta
+    ) -> Iterator[tuple[XmlVar, Any]]:
+        """Skip unset values if `ignore_unset_attributes`."""
         ignore_unset = getattr(self.config, "ignore_unset_attributes", False)
-        for key, value in self.next_attribute(
-            obj,
-            meta,
-            nillable,
-            xsi_type,
-            self.config.ignore_default_attributes,
-            ignore_unset,
-            getattr(self.config, "attribute_sort_key", None),
-        ):
-            yield XmlWriterEvent.ATTR, key, value
-
-        for var, value in self.next_value(obj, meta):
-            # XXX: reason 2 for overriding.
+        for var, value in super().next_value(obj, meta):
             if ignore_unset and var.name not in obj.model_fields_set:
                 continue
-            yield from self.convert_value(value, var, namespace)
+            yield var, value
 
-        yield XmlWriterEvent.END, qname
-
-    # overriding so we can implement support for `ignore_unset_attributes`
-    # and so that we can sort attributes as we want
-    @classmethod
-    def next_attribute(
-        cls,
-        obj: BaseModel,
-        meta: XmlMeta,
-        nillable: bool,
-        xsi_type: str | None,
-        ignore_optionals: bool,
-        ignore_unset: bool = False,
-        attribute_sort_key: Callable | None = None,
+    def next_attribute(  # type: ignore[override]
+        self, obj: BaseModel, meta: XmlMeta, *args: Any
     ) -> Iterator[tuple[str, Any]]:
-        """
-        Return the attribute variables with their object values if set and not
-        empty iterables.
-
-        :param obj: Input object
-        :param meta: Object metadata
-        :param nillable: Is model nillable
-        :param xsi_type: The true xsi:type of the object
-        :param ignore_optionals: Skip optional attributes with default
-            value
-        :return:
-        """
-
-        set_fields = obj.model_fields_set if ignore_unset else set()
+        """Skip unset attributes and sort them, depending on the config."""
+        attrs = super().next_attribute(obj, meta, *args)
         vars_ = meta.get_attribute_vars()
-        if attribute_sort_key is not None:
-            vars_ = sorted(meta.get_attribute_vars(), key=attribute_sort_key)
 
-        # ^^^ new
+        if getattr(self.config, "ignore_unset_attributes", False):
+            unset = {v.qname for v in vars_ if v.name not in obj.model_fields_set}
+            attrs = (attr for attr in attrs if attr[0] not in unset)
 
-        for var in vars_:
-            if var.is_attribute:
-                value = getattr(obj, var.name)
-                if (
-                    value is None
-                    or (collections.is_array(value) and not value)
-                    or (ignore_optionals and var.is_optional(value))
-                    or (ignore_unset and var.name not in set_fields)  # new
-                ):
-                    continue
-                yield var.qname, cls.encode_primitive(value, var)
-            else:
-                yield from getattr(obj, var.name, EMPTY_MAP).items()
+        if sort_key := getattr(self.config, "attribute_sort_key", None):
+            order = {v.qname: i for i, v in enumerate(sorted(vars_, key=sort_key))}
+            # attributes that aren't fields, like xsi:type, go last
+            attrs = iter(sorted(attrs, key=lambda attr: order.get(attr[0], len(order))))
 
-        if xsi_type:
-            yield QNames.XSI_TYPE, QName(xsi_type)
-
-        if nillable:
-            yield QNames.XSI_NIL, "true"
+        return attrs
 
 
 @dataclass
