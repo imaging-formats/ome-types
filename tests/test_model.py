@@ -277,3 +277,15 @@ def test_map_annotations() -> None:
     data["nested"] = [1, 2]
     with pytest.raises(ValidationError):
         MapAnnotation(value=data)
+    assert "missing" not in map_val
+    with pytest.raises(KeyError):
+        _ = map_val["missing"]
+    with pytest.raises(KeyError):
+        del map_val["missing"]
+    map_val["d"] = None
+    assert map_val["d"] == ""
+    map_val.ms.append(Map.M(k="a", value="duplicate"))
+    map_val["a"] = "updated"
+    assert [m.value for m in map_val.ms if m.k == "a"] == ["updated", "updated"]
+    del map_val["a"]
+    assert "a" not in map_val
