@@ -46,7 +46,7 @@ repos:
     rev: v2.4.0
     hooks:
       - id: mypy
-        exclude: ^tests|^docs|_napari_plugin|widgets
+        exclude: ^tests|^docs
         additional_dependencies:
           - pydantic>=2.10
           - xsdata==26.2  # within `build` extra range used by ome_autogen

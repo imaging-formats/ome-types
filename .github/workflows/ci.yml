@@ -119,34 +119,6 @@ jobs:
     secrets:
       codecov_token: ${{ secrets.CODECOV_TOKEN }}
 
-  test-widget:
-    name: test-widget (${{ matrix.backend }})
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-    strategy:
-      fail-fast: false
-      matrix:
-        backend: ["PyQt5", "PySide6", "PyQt6"]
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
-        with:
-          python-version: "3.12"
-      - uses: tlambert03/setup-qt-libs@19e4ef2d781d81f5f067182e228b54ec90d23b76 # v1.8
-      - name: Install
-        env:
-          QT_BACKEND: ${{ matrix.backend }}
-        run: |
-          uv sync --group test-qt
-          uv pip install "$QT_BACKEND"
-      - name: Test
-        uses: aganders3/headless-gui@f85dd6316993505dfc5f21839d520ae440c84816 # v2.2
-        with:
-          run: uv run --no-sync pytest tests/test_widget.py
-
   test-autogen:
     name: Test autogen
     runs-on: ubuntu-latest
