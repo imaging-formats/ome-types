@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import operator
 import pickle
 import re
 from functools import cache
@@ -14,6 +15,7 @@ import pytest
 from ome_types import from_xml, to_dict, to_xml
 from ome_types._conversion import OME_2016_06_NS, OME_2016_06_URI, OME_2016_06_XSD
 from ome_types.model import OME, Channel, Image, Pixels
+from xsdata_pydantic_basemodel.bindings import SerializerConfig, XmlSerializer
 
 if TYPE_CHECKING:
     import xmlschema
@@ -57,6 +59,42 @@ def test_color_unset(channel_kwargs: dict) -> None:
     )
 
     assert ("Color" in ome.to_xml()) is bool(channel_kwargs)
+
+
+@pytest.mark.parametrize(
+    "exclude_unset, exclude_defaults, expected",
+    [
+        # is Color written when: unset, set to the default, set to another value
+        (True, False, (False, True, True)),
+        (True, True, (False, False, True)),
+        (False, False, (True, True, True)),
+        (False, True, (False, False, True)),
+    ],
+)
+def test_exclude_options(
+    exclude_unset: bool, exclude_defaults: bool, expected: tuple[bool, ...]
+) -> None:
+    default = Channel.model_fields["color"].get_default(call_default_factory=True)
+    channels = (Channel(), Channel(color=default), Channel(color="blue"))
+    written = tuple(
+        "Color="
+        in to_xml(c, exclude_unset=exclude_unset, exclude_defaults=exclude_defaults)
+        for c in channels
+    )
+    assert written == expected
+
+
+@pytest.mark.parametrize("sort", [True, False])
+def test_attribute_sort_key(sort: bool) -> None:
+    # not tested with `to_xml(canonicalize=True)`, which always sorts attributes
+    config = SerializerConfig(
+        attribute_sort_key=operator.attrgetter("name") if sort else None,
+        ignore_unset_attributes=True,
+    )
+    channel = Channel(id="Channel:0", name="a", color="blue")
+    xml = XmlSerializer(config=config).render(channel)
+    names = re.findall(r' (\w+)="', xml.split("Channel", 1)[1])
+    assert (names == ["Color", "ID", "Name"]) is sort
 
 
 def test_serialization(valid_xml: Path) -> None:

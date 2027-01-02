@@ -96,6 +96,10 @@ dev = [
   "ruff",
 ]
 
+[tool.uv]
+# resolve separately, so the xsdata limits for codegen don't apply to the tests
+conflicts = [[{ extra = "build" }, { group = "test" }]]
+
 [tool.uv.sources]
 ome-types = { workspace = true }
 
