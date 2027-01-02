@@ -73,12 +73,6 @@ jobs:
       - name: Install Dependencies
         run: uv sync --no-dev --group test
 
-      # uv resolves all extras together, so the limit in the `build` extra also
-      # applies to the environment above, but not to users who install ome-types
-      - name: Upgrade xsdata
-        if: matrix.resolution == 'highest'
-        run: uv pip install --upgrade xsdata
-
       - name: 🧪 Run Tests
         run: uv run --no-sync coverage run -p -m pytest -v
 
@@ -164,7 +158,9 @@ jobs:
           persist-credentials: false
       - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
       - name: Install
-        run: uv sync --group test --extra build
+        run: |
+          uv sync --no-dev --extra build
+          uv pip install pytest pytest-cov mypy
       - name: Build
         run: uv run --no-sync pytest --cov --cov-report=xml --cov-append -k test_autogen
         env:
